@@ -15,6 +15,10 @@
 [![系统](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-8771cf?labelColor=282333&style=flat-square)](docs/usage.md)
 [![许可证](https://img.shields.io/badge/license-GPL--3.0-8771cf?labelColor=282333&style=flat-square)](LICENSE)
 
+## Fork 扩展：聊天记录汇总导出
+
+本 Fork 新增面向内部 Agent 的手动汇总导出：按北京时间选择时间范围，群聊和个人会话可设置黑名单并临时纳入，生成单个 Markdown 文件。详见 [汇总导出说明](docs/summary-export.md)。上方原项目安装包链接不包含本 Fork 扩展。
+
 ## 1.4.0 更新
 
 - 会话预览里选好的时间范围会带到导出窗口，预览、导出和图片放大共用磨砂弹窗。

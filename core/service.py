@@ -30,6 +30,7 @@ from .themes import ACCENT_IDS,palette,accent_choices
 from .archive_packaging import archive_files, public_options, update_options, export_options, package_folder, folder_sizes
 from .diagnostics import ConnectionProblem, environment
 from .streaming import run_export_workers
+from .summary_export import time_range, normalize_blacklists, write_summary
 from . import storage
 from wx4 import WECHAT_TIME_ZONE
 from wx4.forward import build_forward
@@ -143,6 +144,7 @@ class Service:
             key: list(dict.fromkeys(session for session in values if isinstance(session, str) and session))
             for key, values in selections.items() if isinstance(values, list)
         } if isinstance(selections, dict) else {}
+        self.config['summary_blacklists'] = normalize_blacklists(self.config.get('summary_blacklists'))
         library = self.config.get('library')
         if not isinstance(library, dict) or not any(isinstance(library.get(key), str) for key in ('root', 'account_dir')):
             self.config['library'] = None
@@ -284,6 +286,7 @@ class Service:
             return {'version':VERSION, 'theme':self.config['theme'],
                     'online':self.online.status(),
                     'session_sort':dict(self.config['session_sort']),
+                    'summary_scope':export_selection_key(lib),
                     'last_export_available':bool(self.config['last_export_selections'].get(export_selection_key(lib))),
                     'accent':self.config['accent'],'accents':accent_choices(),'appearance':self.appearance(),
                     'export_dir':self.config['export_dir'],
@@ -766,6 +769,81 @@ class Service:
             return folder, sizes
         finally:
             packed.unlink(missing_ok=True)
+
+    def summary_blacklist(self, payload):
+        with self.lock:
+            scope = export_selection_key(self.library)
+            if not scope or payload.get('scope') != scope:
+                raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
+            blacklists = self.config['summary_blacklists']
+            previous = list(blacklists.get(scope, []))
+            if 'session' not in payload:
+                return previous
+            session, blocked = payload.get('session'), payload.get('blocked')
+            if not isinstance(session, str) or not session or len(session) > 512 or type(blocked) is not bool:
+                raise ValueError('黑名单设置无效')
+            updated = [item for item in previous if item != session]
+            if blocked:
+                updated.append(session)
+            self.config['summary_blacklists'] = {**blacklists, scope: updated}
+            try:
+                self.save()
+            except BaseException:
+                self.config['summary_blacklists'] = blacklists
+                raise
+            return updated
+
+    def summary_export(self, payload):
+        # Freeze cutoff before queueing, independently of any previous export.
+        now = datetime.now(WECHAT_TIME_ZONE)
+        bounds = time_range(now, payload.get('period', 'today'), payload.get('start'), payload.get('end'))
+        requested = payload.get('sessions')
+        if not isinstance(requested, list) or not requested or any(not isinstance(item, str) or not item for item in requested):
+            raise ValueError('请先选择至少一个会话')
+        with self.lock:
+            library = dict(self.library or {})
+            if not library or payload.get('scope') != export_selection_key(library):
+                raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
+            storage_epoch = self._storage_epoch
+            library_epoch = self._library_epoch
+            if any(t['kind'] in ('connect', 'refresh_assets', 'recover_images') and t['status'] in ('queued', 'running')
+                   for t in self.config['tasks']):
+                raise ValueError('请等待当前微信刷新任务完成，再汇总导出。')
+        with self.read_archive(library) as archive:
+            wanted = set(requested)
+            sessions = [session for session in archive.sessions() if session['username'] in wanted]
+        if {session['username'] for session in sessions} != wanted:
+            raise ValueError('会话列表已变化，请重新选择。')
+        with self.lock:
+            if storage_epoch != self._storage_epoch or library_epoch != self._library_epoch:
+                raise ValueError('聊天快照已变化，请重新提交导出。')
+            output = Path(self.config['export_dir']).resolve()
+            job = self._new_job('export', '微信消息汇总', persist=False)
+            job.update(format='md', start_time=bounds[0], end_time=bounds[1], session_total=len(sessions))
+            try:
+                self.save()
+            except BaseException:
+                self.config['tasks'].remove(job)
+                self.events.pop(job['id'], None)
+                raise
+
+        def check():
+            self._check(job)
+
+        def progress(done, count):
+            self._update(job, progress=min(99, int(99 * done / len(sessions))),
+                         count=count, detail=f'已处理 {done}/{len(sessions)} 个会话')
+
+        def work():
+            with self.read_archive(library) as archive:
+                result = write_summary(archive, sessions, bounds, output, self.assets, check, progress,
+                                       demo=bool(library.get('demo')), requested_at=now)
+            self._update(job, folder=str(output), files=[result], count=result['count'],
+                         session_exported=len(sessions), session_failed=0,
+                         detail=f"已汇总 {len(sessions)} 个会话，共 {result['count']} 条消息")
+
+        self._submit_jobs([(job, work)])
+        return {'job': job['id']}
 
     def export(self, payload):
         with self.lock:
@@ -1481,6 +1559,8 @@ class Service:
                   'storage_reset':self.reset_storage,
                   'connect':lambda:self.connect(payload.get('accountId')),
                   'export':lambda:self.export(payload),
+                  'summary_blacklist':lambda:self.summary_blacklist(payload),
+                  'summary_export':lambda:self.summary_export(payload),
                   'last_export_sessions':self.last_export_sessions,
                   'account_assets':lambda:self.account_assets(payload),
                   'favorite_preview':lambda:self.favorite_preview(payload),
