@@ -61,6 +61,9 @@ class DemoArchive:
             if on_scan is not None: on_scan(scanned)
             yield msg
 
+    def has_messages_in_range(self, session, start, end, cancel=lambda: None):
+        return next(self.messages(session, {'start': start, 'end': end}, cancel=cancel), None) is not None
+
     def message_count(self, session, options, cancel=lambda: None):
         return sum(1 for _ in self.messages(session, options, cancel=cancel))
 

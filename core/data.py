@@ -140,6 +140,19 @@ class Archive:
         finally:source.close()
         return result,total
 
+    def has_messages_in_range(self, session, start, end, cancel=lambda: None):
+        """Check real message timestamps in every shard without parsing bodies."""
+        table = self.data.msg_table_for(session)
+        clauses, args = time_bounds(start, end)
+        condition = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
+        for con in self.data.msg_dbs:
+            cancel()
+            if table in self.data.tables_of(con):
+                with closing(con.execute(f'SELECT 1 FROM "{table}"{condition} LIMIT 1', args)) as cursor:
+                    if cursor.fetchone() is not None:
+                        return True
+        return False
+
     def message_count(self, session, options, cancel=lambda: None):
         """Count source rows in the date range without parsing message bodies."""
         table = self.data.msg_table_for(session)

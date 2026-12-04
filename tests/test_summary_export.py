@@ -6,8 +6,10 @@ from pathlib import Path
 
 from wx4 import WECHAT_TIME_ZONE
 from core.demo import DemoArchive
+from core.data import Archive
+from tests.test_core import fixture, SESSION
 from core.service import Service, export_selection_key
-from core.summary_export import normalize_blacklists, time_range, write_summary
+from core.summary_export import normalize_blacklists, sessions_in_range, time_range, write_summary
 
 
 class SummaryExportTests(unittest.TestCase):
@@ -43,6 +45,40 @@ class SummaryExportTests(unittest.TestCase):
         self.assertEqual(service.summary_blacklist({"scope": first}), ["fictional_group"])
         self.assertEqual(service.summary_blacklist({"scope": first, "session": "fictional_group", "blocked": False}), [])
         self.assertEqual(len(saves), 2)
+
+    def test_session_filter_reads_message_timestamps_across_shards(self):
+        with tempfile.TemporaryDirectory() as temp:
+            library = fixture(Path(temp), count=12)
+            archive = Archive(library)
+            try:
+                self.assertTrue(archive.has_messages_in_range(SESSION, 1800000000, 1800000000))
+                self.assertTrue(archive.has_messages_in_range(SESSION, 1800000002, 1800000002))
+                self.assertFalse(archive.has_messages_in_range(SESSION, 1800000003, 1800000010))
+                self.assertEqual([row['username'] for row in sessions_in_range(
+                    archive, (1800000002, 1800000002))], [SESSION])
+                self.assertEqual(sessions_in_range(archive, (1800000003, 1800000010)), [])
+                self.assertEqual(sessions_in_range(archive, (1800000000, 1800000002), requested=set()), [])
+            finally:
+                archive.close()
+
+    def test_range_filter_does_not_remove_blacklisted_sessions(self):
+        archive = DemoArchive()
+        now = datetime(2026, 10, 30, 10, 31, tzinfo=WECHAT_TIME_ZONE)
+        rows = sessions_in_range(archive, time_range(now))
+        self.assertEqual(len(rows), len(archive.sessions()))
+        self.assertEqual(sessions_in_range(archive, time_range(now, 'yesterday')), [])
+        service = Service.__new__(Service)
+        service.lock = RLock()
+        service.library = {'demo': True}
+        service.config = {'summary_blacklists': {'demo': [rows[0]['username']]}}
+        service._closed = False
+        service._library_epoch = service._storage_epoch = 0
+        from contextlib import nullcontext
+        service.read_archive = lambda library: nullcontext(archive)
+        found = service.summary_sessions({'scope': 'demo', 'period': 'custom',
+                                          'start': '2026-10-30T10:10', 'end': '2026-10-30T10:31'})
+        self.assertIn(rows[0]['username'], [row['username'] for row in found])
+        self.assertEqual(service.summary_blacklist({'scope': 'demo'}), [rows[0]['username']])
 
     def test_single_file_and_repeat(self):
         archive = DemoArchive()

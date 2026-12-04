@@ -41,6 +41,19 @@ def normalize_blacklists(value):
             for key, items in value.items() if isinstance(key, str) and isinstance(items, list)}
 
 
+def sessions_in_range(archive, bounds, *, requested=None, check=lambda: None):
+    """Keep archive order and blacklisted sessions; never rely on last_time."""
+    start, end = bounds
+    rows = []
+    for session in archive.sessions():
+        check()
+        if requested is not None and session['username'] not in requested:
+            continue
+        if archive.has_messages_in_range(session['username'], start, end, cancel=check):
+            rows.append(session)
+    return rows
+
+
 def stamp(value):
     return datetime.fromtimestamp(value, WECHAT_TIME_ZONE).strftime("%Y-%m-%d %H:%M:%S")
 

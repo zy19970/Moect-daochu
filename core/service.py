@@ -30,7 +30,7 @@ from .themes import ACCENT_IDS,palette,accent_choices
 from .archive_packaging import archive_files, public_options, update_options, export_options, package_folder, folder_sizes
 from .diagnostics import ConnectionProblem, environment
 from .streaming import run_export_workers
-from .summary_export import time_range, normalize_blacklists, write_summary
+from .summary_export import time_range, normalize_blacklists, sessions_in_range, write_summary
 from . import storage
 from wx4 import WECHAT_TIME_ZONE
 from wx4.forward import build_forward
@@ -770,6 +770,27 @@ class Service:
         finally:
             packed.unlink(missing_ok=True)
 
+    def summary_sessions(self, payload):
+        """Return only sessions with at least one message in the requested interval."""
+        bounds = time_range(datetime.now(WECHAT_TIME_ZONE), payload.get('period', 'today'),
+                            payload.get('start'), payload.get('end'))
+        with self.lock:
+            library = dict(self.library or {})
+            if not library or payload.get('scope') != export_selection_key(library):
+                raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
+            epoch = self._library_epoch
+            storage_epoch = self._storage_epoch
+
+        def check():
+            with self.lock:
+                if self._closed or epoch != self._library_epoch or storage_epoch != self._storage_epoch:
+                    raise ValueError('聊天快照已变化，请重新查询会话。')
+
+        with self.read_archive(library) as archive:
+            rows = sessions_in_range(archive, bounds, check=check)
+        check()
+        return [{key: row[key] for key in ('username', 'display', 'is_group')} for row in rows]
+
     def summary_blacklist(self, payload):
         with self.lock:
             scope = export_selection_key(self.library)
@@ -811,9 +832,9 @@ class Service:
                 raise ValueError('请等待当前微信刷新任务完成，再汇总导出。')
         with self.read_archive(library) as archive:
             wanted = set(requested)
-            sessions = [session for session in archive.sessions() if session['username'] in wanted]
+            sessions = sessions_in_range(archive, bounds, requested=wanted)
         if {session['username'] for session in sessions} != wanted:
-            raise ValueError('会话列表已变化，请重新选择。')
+            raise ValueError('所选会话或时间范围已变化，请重新查询会话后导出。')
         with self.lock:
             if storage_epoch != self._storage_epoch or library_epoch != self._library_epoch:
                 raise ValueError('聊天快照已变化，请重新提交导出。')
@@ -1559,6 +1580,7 @@ class Service:
                   'storage_reset':self.reset_storage,
                   'connect':lambda:self.connect(payload.get('accountId')),
                   'export':lambda:self.export(payload),
+                  'summary_sessions':lambda:self.summary_sessions(payload),
                   'summary_blacklist':lambda:self.summary_blacklist(payload),
                   'summary_export':lambda:self.summary_export(payload),
                   'last_export_sessions':self.last_export_sessions,
