@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 import webview
 from core.service import Service
+from core.paths import set_app_data_root
+from core.portable import prepare_portable
 from core.version import SOURCE_URLS
 from core.edge_chrome import NativeFrame
 from core.window_state import DEFAULT_SIZE,MIN_SIZE,WindowPlacement
@@ -141,7 +143,22 @@ def main():
         return run(args.self_check)
     # Select monitor-native physical pixels before creating any HWND.
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    service=Service(BASE/'ui',args.data_dir)
+    portable = args.data_dir is None
+    try:
+        if portable:
+            program = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
+            root = prepare_portable(program/'Data')
+            set_app_data_root(root)
+            # Explicitly place the browser profile beside the application.
+            os.environ['WEBVIEW2_USER_DATA_FOLDER'] = str(root/'webview2')
+        else:
+            root = Path(args.data_dir).resolve()
+        service=Service(BASE/'ui',root,portable=portable)
+    except (OSError, ValueError) as error:
+        ctypes.windll.user32.MessageBoxW(None, '无法初始化数据目录：\n' + str(error) +
+            '\n请确认程序目录可写、空间充足，并关闭旧版本后再启动。原数据不会被删除。',
+            'Moect 启动失败', 0x10)
+        return 1
     if args.demo:service.demo()
     api=Api(service)
     window=webview.create_window('Moect · 聊天记录归档',(UI/'index.html').as_uri(),

@@ -143,14 +143,14 @@ export function StoragePage({
         </div>}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button
+        {state.portable?<p className="text-xs text-muted-foreground">绿色版：缓存固定保存在程序同级 Data 目录。</p>:<Button
           variant="outline"
           className="rounded-full"
           disabled={busy || active || state.storage_busy}
           onClick={() => act("choose_cache")}
         >
           更改缓存位置
-        </Button>
+        </Button>}
         <Button
           variant="outline"
           className="rounded-full"

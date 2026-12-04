@@ -66,6 +66,22 @@ def export_selection_key(library):
     return hashlib.sha256(f'{scope}\0{normalized}'.encode('utf-8')).hexdigest()
 
 
+def summary_scope_key(library):
+    # A live account's identity is independent of its WeChat storage path.
+    if library and not library.get('demo') and library.get('account_dir'):
+        wxid = library.get('wxid')
+        if isinstance(wxid, str) and wxid.strip():
+            return hashlib.sha256(('summary-account\0' + wxid).encode('utf-8')).hexdigest()
+    return export_selection_key(library)
+
+
+def migrate_summary_scope(config, library):
+    old, new = export_selection_key(library), summary_scope_key(library)
+    blacklists = config['summary_blacklists']
+    if old and new and old != new and old in blacklists:
+        blacklists[new] = list(dict.fromkeys([*blacklists.get(new, []), *blacklists.pop(old)]))
+
+
 def task_category(task):
     category=task.get('category') or task.get('format')
     if category in ('moments','stickers','favorites'):return category
@@ -103,7 +119,8 @@ def options_from(payload):
 
 
 class Service:
-    def __init__(self, assets, root=None):
+    def __init__(self, assets, root=None, *, portable=False):
+        self.portable = portable
         self.assets = Path(assets)
         self.root = Path(root) if root else app_data_root()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -169,6 +186,7 @@ class Service:
             if task['status'] in ('queued','running'):
                 task.update(status='interrupted', detail='上次运行已中断，请重新创建任务。')
         self.library = self.config.get('library')
+        migrate_summary_scope(self.config, self.library)
         if not isinstance(self.config.get('storage_id'), str) or not self.config['storage_id']:
             self.config['storage_id'] = uuid.uuid4().hex
         self.storage_root = self.root.resolve()
@@ -286,7 +304,7 @@ class Service:
             return {'version':VERSION, 'theme':self.config['theme'],
                     'online':self.online.status(),
                     'session_sort':dict(self.config['session_sort']),
-                    'summary_scope':export_selection_key(lib),
+                    'summary_scope':summary_scope_key(lib),'portable':self.portable,
                     'last_export_available':bool(self.config['last_export_selections'].get(export_selection_key(lib))),
                     'accent':self.config['accent'],'accents':accent_choices(),'appearance':self.appearance(),
                     'export_dir':self.config['export_dir'],
@@ -639,6 +657,7 @@ class Service:
                     self._session_snapshot = None
                     self._demo_previous = None
                     self.library = lib; self.config['library'] = lib
+                    migrate_summary_scope(self.config, lib)
                 self._update(job, diagnostic={**job.get('diagnostic',{}),'media_databases_missing':missing_media},
                              detail='已连接，找到 %d 个会话%s%s' % (len(sessions), ('；%d 个数据库未能处理' % failed) if failed else '',
                                 ('；%d 个语音数据库尚无可用读取凭据，部分语音可能缺失' % missing_media) if missing_media else ''))
@@ -776,7 +795,7 @@ class Service:
                             payload.get('start'), payload.get('end'))
         with self.lock:
             library = dict(self.library or {})
-            if not library or payload.get('scope') != export_selection_key(library):
+            if not library or payload.get('scope') != summary_scope_key(library):
                 raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
             epoch = self._library_epoch
             storage_epoch = self._storage_epoch
@@ -793,7 +812,7 @@ class Service:
 
     def summary_blacklist(self, payload):
         with self.lock:
-            scope = export_selection_key(self.library)
+            scope = summary_scope_key(self.library)
             if not scope or payload.get('scope') != scope:
                 raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
             blacklists = self.config['summary_blacklists']
@@ -823,7 +842,7 @@ class Service:
             raise ValueError('请先选择至少一个会话')
         with self.lock:
             library = dict(self.library or {})
-            if not library or payload.get('scope') != export_selection_key(library):
+            if not library or payload.get('scope') != summary_scope_key(library):
                 raise ValueError('当前账号已变更，请重新打开汇总导出页面。')
             storage_epoch = self._storage_epoch
             library_epoch = self._library_epoch
@@ -1492,6 +1511,8 @@ class Service:
 
     def set_export_directory(self, directory):
         path = Path(directory).resolve()
+        if self.portable and path != (self.root/'exports').resolve():
+            raise ValueError('绿色版导出目录固定为程序同级 Data/exports。')
         with self.lock:
             if self._maintenance:
                 raise ValueError('请等待缓存管理任务完成后，再设置导出位置。')
@@ -1510,6 +1531,8 @@ class Service:
         return self.state()
 
     def storage_job(self, kind, directory=None):
+        if self.portable and kind == 'storage_migrate':
+            raise ValueError('绿色版缓存固定在程序同级 Data 目录。')
         with self.lock:
             if self.storage_warning:
                 raise ValueError(self.storage_warning)

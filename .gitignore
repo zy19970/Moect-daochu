@@ -29,3 +29,8 @@ signing-key.pem
 *private*.pem
 publisher-state/
 /ui-publisher/
+
+# Portable runtime data is private and must never enter Git.
+/Data/
+/release-fork/
+/.moect-data-*/

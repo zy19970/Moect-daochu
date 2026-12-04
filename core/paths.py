@@ -29,7 +29,17 @@ def is_link_stat(info):
                                             & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
 
 
+_app_data_override = None
+
+
+def set_app_data_root(root):
+    global _app_data_override
+    _app_data_override = Path(root).resolve()
+
+
 def app_data_root():
+    if _app_data_override is not None:
+        return _app_data_override
     local=Path(os.environ.get('LOCALAPPDATA',tempfile.gettempdir()))
     current=local/'Moect'
     legacy=local/'WeChatExporter'

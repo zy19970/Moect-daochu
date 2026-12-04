@@ -45,7 +45,7 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
       - name: Run synthetic summary and update tests
-        run: python -m unittest tests.test_summary_export tests.test_online tests.test_fork_channel
+        run: python -m unittest tests.test_summary_export tests.test_online tests.test_fork_channel tests.test_portable
       - name: Run short SILK regression
         run: python -m unittest tests.test_audio_and_connection.AudioTests.test_single_payload_with_explicit_trailing_losses
       - name: Install frontend dependencies

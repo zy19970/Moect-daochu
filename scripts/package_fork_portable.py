@@ -24,9 +24,13 @@ def main():
     source = output / (stem + "-Source.zip")
     with ZipFile(portable, "w", ZIP_DEFLATED, compresslevel=6) as archive:
         for path in sorted(runtime.rglob("*")):
+            relative = path.relative_to(runtime)
+            if relative.parts[0].casefold() == 'data':
+                continue  # Never package local user data from a reused build folder.
             if path.is_file():
-                archive.write(path, "Moect/" + path.relative_to(runtime).as_posix())
+                archive.write(path, "Moect/" + relative.as_posix())
         archive.write(ROOT / "LICENSE", "Moect/LICENSE")
+        archive.writestr("Moect/绿色版使用说明.txt", "完整解压后启动 Moect.exe；首次运行建立同级 Data 目录。更新前关闭软件，保留 Data，整体替换程序及 _internal。移动时复制整个目录。旧 AppData 数据只复制不删除，自定义外部导出目录不自动复制。")
         archive.writestr("Moect/BUILD-SOURCE.txt", f"Source: https://github.com/zy19970/Moect-daochu/tree/{head}\nCommit: {head}\nUpstream: https://github.com/mofan6/Moect\nLicense: GPL-3.0\n")
     subprocess.run(["git", "archive", "--format=zip", "--prefix=Moect-daochu-Source/", "-o", str(source), head],
                    cwd=ROOT, check=True)

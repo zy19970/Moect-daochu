@@ -14,9 +14,10 @@ export function SettingsPage({state,changingAppearance,onTheme,onAccent,onAction
     <div className="settings-grid">
       <section className="settings-card">
         <header className="settings-card-heading"><h3><FolderOpen/>导出位置</h3></header>
+        {state.portable&&<p className="text-xs text-muted-foreground">绿色版：所有导出固定保存到程序同级 Data/exports，移动整个程序目录即可携带。</p>}
         <div className="flex flex-wrap items-center gap-3">
           <input className="settings-path flex-1" readOnly aria-label="导出位置" value={state.export_dir}/>
-          <Button size="sm" variant="outline" className="rounded-full shrink-0" onClick={()=>onAction('choose_output')}>选择文件夹</Button>
+          {state.portable?<Button size="sm" variant="outline" className="rounded-full shrink-0" onClick={()=>onAction('open_output')}>打开文件夹</Button>:<Button size="sm" variant="outline" className="rounded-full shrink-0" onClick={()=>onAction('choose_output')}>选择文件夹</Button>}
         </div>
       </section>
       <section className="settings-card">
