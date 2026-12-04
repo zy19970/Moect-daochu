@@ -1,11 +1,14 @@
 """Portable storage regression tests; all data is synthetic."""
+import ctypes
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.portable import prepare_portable, read_config
+from core.portable import canonical_directory, prepare_portable, read_config
 from core.service import Service, export_selection_key, summary_scope_key, migrate_summary_scope
 
 
@@ -32,7 +35,7 @@ class PortableTests(unittest.TestCase):
 
     def test_legacy_copy_relocation_and_blacklist(self):
         with tempfile.TemporaryDirectory() as folder:
-            base = Path(folder)
+            base = Path(folder).resolve()
             legacy = base/'legacy'
             legacy.mkdir()
             snapshot = legacy/'archives'/'test'/'snapshot_123456789abc'
@@ -91,6 +94,64 @@ class PortableTests(unittest.TestCase):
             (root/'config.json').write_text(json.dumps(config), encoding='utf-8')
             prepare_portable(root, legacy)
             self.assertEqual(read_config(root/'config.json')['theme'], 'light')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows 8.3 aliases')
+    def test_short_path_alias_is_not_a_link(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            legacy = base/'Legacy Long Name'
+            legacy.mkdir()
+            snapshot = legacy/'archives'/'test'/'snapshot_123456789abc'
+            snapshot.mkdir(parents=True)
+            (snapshot/'fixture.txt').write_text('synthetic', encoding='utf-8')
+            get_short = ctypes.windll.kernel32.GetShortPathNameW
+            get_short.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            get_short.restype = ctypes.c_uint32
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = get_short(str(legacy), buffer, len(buffer))
+            if not size or size >= len(buffer) or Path(buffer.value) == legacy:
+                # The runner may disable new 8.3 names. Its TEMP path can
+                # still have an existing short-name component.
+                alias = Path(folder)/legacy.name
+                if alias == legacy:
+                    self.skipTest('Volume does not expose a distinct short alias')
+            else:
+                alias = Path(buffer.value)
+            self.assertEqual(canonical_directory(alias), legacy)
+            old_snapshot = alias/'archives'/'test'/'snapshot_123456789abc'
+            (legacy/'config.json').write_text(json.dumps({
+                'storage_dir': str(alias), 'library': {'root': str(old_snapshot), 'storage_root': str(alias)}
+            }), encoding='utf-8')
+            root = prepare_portable(Path(folder)/'program'/'Data', alias)
+            self.assertEqual(root, base/'program'/'Data')
+            config = read_config(root/'config.json')
+            self.assertEqual(config['library']['root'], str(root/'archives'/'test'/'snapshot_123456789abc'))
+            self.assertTrue((root/'archives'/'test'/'snapshot_123456789abc'/'fixture.txt').is_file())
+            self.assertTrue((snapshot/'fixture.txt').is_file())
+
+    def test_real_directory_link_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            target = base/'target'
+            target.mkdir()
+            link = base/'linked'
+            if os.name == 'nt':
+                result = subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(link), str(target)],
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            else:
+                link.symlink_to(target, target_is_directory=True)
+            try:
+                with self.assertRaises(ValueError):
+                    prepare_portable(link/'Data', base/'unused-legacy')
+                with self.assertRaises(ValueError):
+                    prepare_portable(base/'program'/'Data', link)
+                self.assertFalse((target/'Data').exists())
+            finally:
+                if os.name == 'nt':
+                    link.rmdir()
+                else:
+                    link.unlink()
 
     def test_unknown_existing_data_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as folder:
