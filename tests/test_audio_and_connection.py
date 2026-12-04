@@ -99,6 +99,24 @@ class AudioTests(unittest.TestCase):
                     with wave.open(str(target), 'rb') as audio:
                         self.assertEqual(audio.getnframes(), 24 * duration)
 
+    def test_single_payload_with_explicit_trailing_losses(self):
+        blob = silk_fixture(20, 24000)
+        baseline = self.root/'normal.wav'
+        self.assertEqual(self.codec.audio(blob, baseline), baseline)
+        with wave.open(str(baseline), 'rb') as audio:
+            expected = audio.readframes(480)
+            self.assertTrue(any(expected))
+        for losses in (1, 2, 5):
+            with self.subTest(losses=losses):
+                source = blob + b'\0\0'*losses + b'\xff\xff'
+                target = self.root/'short-legacy.wav'
+                with patch('pilk.decode', side_effect=AssertionError('Short loss stream must not use legacy preloader')):
+                    self.assertEqual(self.codec.audio(source, target), target)
+                with wave.open(str(target), 'rb') as audio:
+                    self.assertEqual(audio.getnframes(), 480*(1+losses))
+                    self.assertEqual(audio.readframes(480), expected)
+                    self.assertEqual(audio.readframes(480*losses), bytes(960*losses))
+
     def test_legacy_silk_loss_markers_keep_later_audio_and_correct_duration(self):
         for rate in (8000, 16000, 24000):
             blob = silk_fixture(200, rate)

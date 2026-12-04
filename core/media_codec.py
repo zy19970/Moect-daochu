@@ -456,6 +456,18 @@ class MediaCodec:
             except ValueError:
                 self.audio_reason='invalid_silk_packets'
                 return None
+            # The compatibility decoder preloads two packets and may read an
+            # uninitialized lookahead slot for a one-payload clip ending in
+            # loss markers. Decode that one real packet via the normal path
+            # and represent its unrecoverable trailing intervals as silence.
+            trailing_loss = 0
+            if has_loss:
+                first_size = struct.unpack_from('<h', stream, len(TENCENT_SILK_HEADER))[0]
+                first_end = len(TENCENT_SILK_HEADER) + 2 + first_size
+                if stream[first_end:-2] == b'\0\0' * (packets - 1):
+                    packet = stream[len(TENCENT_SILK_HEADER):first_end]
+                    stream = TENCENT_SILK_HEADER + packet + packet + b'\xff\xff'
+                    trailing_loss, packets, has_loss = packets - 1, 1, False
             try:
                 if has_loss:
                     from pilk import decode, error as DecodeError
@@ -478,8 +490,10 @@ class MediaCodec:
                 else:
                     pcm=decode(stream,sample_rate=SILK_SAMPLE_RATE)
                 self.cancel()
-                silence_bytes = leading_loss * (SILK_SAMPLE_RATE * 20 // 1000) * 2
-                if not pcm or len(pcm)%2 or len(pcm)+silence_bytes>MAX_SILK_PCM_BYTES:
+                frame_bytes = (SILK_SAMPLE_RATE * 20 // 1000) * 2
+                silence_bytes = leading_loss * frame_bytes
+                trailing_bytes = trailing_loss * frame_bytes
+                if not pcm or len(pcm)%2 or len(pcm)+silence_bytes+trailing_bytes>MAX_SILK_PCM_BYTES:
                     self.audio_reason='silk_decode_failed'
                     return None
                 if packets==1:
@@ -492,6 +506,8 @@ class MediaCodec:
                     if silence_bytes:
                         output.writeframesraw(bytes(silence_bytes))
                     output.writeframes(pcm)
+                    if trailing_bytes:
+                        output.writeframes(bytes(trailing_bytes))
                 return destination
             except (DecodeError,RuntimeError,ValueError,OSError,struct.error,wave.Error):
                 self.audio_reason='silk_decode_failed'

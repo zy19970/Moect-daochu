@@ -49,7 +49,12 @@ def run(report):
             legacy = silk + b'\0\0\xff\xff'
             audio = MediaCodec(lambda: None).audio(legacy, root/'legacy-voice.wav')
             with wave.open(str(audio), 'rb') as stream:
-                result['checks']['silk_legacy_wav'] = stream.getnframes() == 960
+                frames = stream.getnframes()
+                real_pcm = stream.readframes(480)
+                tail_pcm = stream.readframes(480)
+                result['silk_legacy_frames'] = frames
+                result['checks']['silk_legacy_wav'] = (frames == 960
+                    and any(real_pcm) and tail_pcm == bytes(960))
             # Exercise the actual frozen favorite exporter and its new template;
             # importing successfully alone cannot catch omitted HTML assets.
             from .favorites import export_favorites
