@@ -8,7 +8,7 @@
 
 八种可记忆的主题色、深浅色外观与鸿蒙字体，以及熟悉的会话与任务布局。一次选择一个会话，或把多个会话一起保存下来。
 
-**[下载一键安装包](https://github.com/mofan6/Moect/releases/latest)** · **[使用指南](docs/usage.md)** · **[更新记录](CHANGELOG.md)** · **[反馈问题](https://github.com/mofan6/Moect/issues)**
+**[本增强版 Windows 构建（Actions）](https://github.com/zy19970/Moect-daochu/actions/workflows/windows-portable.yml)** · **[上游原版安装包](https://github.com/mofan6/Moect/releases/latest)** · **[使用指南](docs/usage.md)** · **[更新记录](CHANGELOG.md)** · **[反馈问题](https://github.com/mofan6/Moect/issues)**
 
 [![最新版本](https://img.shields.io/github/v/release/mofan6/Moect?color=8771cf&labelColor=282333&style=flat-square)](https://github.com/mofan6/Moect/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/mofan6/Moect/total?color=8771cf&labelColor=282333&style=flat-square)](https://github.com/mofan6/Moect/releases)
@@ -17,7 +17,7 @@
 
 ## Fork 扩展：聊天记录汇总导出
 
-本 Fork 新增面向内部 Agent 的手动汇总导出：按北京时间选择时间范围，群聊和个人会话可设置黑名单并临时纳入，生成单个 Markdown 文件。详见 [汇总导出说明](docs/summary-export.md)。上方原项目安装包链接不包含本 Fork 扩展。
+本 Fork 新增面向内部 Agent 的手动汇总导出：按北京时间选择时间范围，群聊和个人会话可设置黑名单并临时纳入，生成单个 Markdown 文件。详见 [汇总导出说明](docs/summary-export.md)。上方原项目安装包链接不包含本 Fork 扩展。增强版关闭上游公告及自动更新，便携版从本仓库 Actions 获取，避免被上游版本覆盖。
 
 ## 1.4.0 更新
 

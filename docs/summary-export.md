@@ -6,6 +6,13 @@
 4. 点击「汇总导出」，在原任务列表打开生成的单个 Markdown 文件。每个会话按时间正序保留消息时间、发送人、正文、可用引用与合并转发及附件名称等元数据。无消息的会话也注明。重复导出保留独立文件。
 5. 汇总模式仅使用当前聊天快照，不自动刷新、不筛选语义、不去重、不发送任何聊天内容。附件实体、语音及图片内容不随此文件导出；如需附件使用原有导出功能。汇总文件是明文，请仅在授权范围内保存和转交。
 
-初版沿用上游 GPL-3.0。构建见 [构建指南](build.md)。前端修改必须重新构建（`npm ci --prefix frontend`、`npm run build --prefix frontend`），之后执行 `python scripts/build.py` 构建 Windows 版。尚无 Fork 安装包，上游安装包不包含此扩展。
+初版沿用上游 GPL-3.0。构建见 [构建指南](build.md)。前端修改必须重新构建（`npm ci --prefix frontend`、`npm run build --prefix frontend`），之后执行 `python scripts/build.py` 构建 Windows 版。便携版由 [Windows 构建工作流](https://github.com/zy19970/Moect-daochu/actions/workflows/windows-portable.yml) 生成，打开成功的运行，下载 Artifacts 中的 Moect-daochu-Windows-x64，解压外层文件后再解压内部便携 ZIP，运行 Moect/Moect.exe（保留 _internal 目录）。上游安装包不包含此扩展。软件关闭上游公告和自动更新；新版本从本 Fork 下载。
 
 验证命令：`python -m unittest tests.test_summary_export`。采用虚构演示数据；真实微信、Windows WebView2、免打扰群及实际文件系统需本机验收。
+
+## 实机验收
+
+1. 登录自己的微信并手动刷新，选一个免打扰群、一个普通群和一个联系人，核对当天消息与实际聊天记录。
+2. 加入黑名单后退出页面并重新进入，确认仍可见且默认不勾选；临时选中导出后再次打开，确认恢复默认。
+3. 连续导出两次，确认生成两个独立 Markdown 文件且范围均从北京时间零点开始；对照群内消息发送时刻及原文。
+4. 检查原有单会话导出仍可用，以及增强版不接受上游自动更新。
