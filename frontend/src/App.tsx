@@ -120,7 +120,7 @@ export function App(){
         if(t?.status==='completed'){
           const automatic=autoConnect.current,quiet=quietConnect.current;connectJob.current='';autoConnect.current=false;quietConnect.current=false
           await load();if(epoch!==libraryEpoch.current)return
-          if(!automatic)setTab('sessions')
+          if(!automatic)setTab(current=>current==='summary'?'summary':'sessions')
           if(!quiet)toast.success(automatic?'微信聊天记录已自动更新':'微信归档已就绪')
         }else if(t&&['failed','cancelled'].includes(t.status)){
           const automatic=autoConnect.current;connectJob.current='';autoConnect.current=false;quietConnect.current=false

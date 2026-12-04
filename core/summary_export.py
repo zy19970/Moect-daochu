@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from wx4 import WECHAT_TIME_ZONE
 from .exporting import export_session, markdown_escape
+from .version import APP_NAME
 
 
 def time_range(now=None, period="today", start=None, end=None):
@@ -75,9 +76,12 @@ def write_summary(archive, sessions, bounds, output, assets, check, progress, *,
                                  f"会话类型：{'群聊' if session.get('is_group') else '个人或其他会话'}\n\n")
                     if record["count"]:
                         with Path(record["path"]).open(encoding="utf-8") as reader:
-                            # The upstream Markdown header has three lines.
-                            for _ in range(3):
-                                reader.readline()
+                            # Match the exact upstream header even for names containing newlines.
+                            heading = '# ' + markdown_escape(session['display']) + '\n'
+                            heading += ('演示数据 · ' if demo else '') + '由 ' + APP_NAME + ' 导出\n\n'
+                            heading = heading.replace('\r\n', '\n').replace('\r', '\n')
+                            if reader.read(len(heading)) != heading:
+                                raise ValueError('原有 Markdown 导出格式已变化，请检查汇总兼容性。')
                             while True:
                                 check()
                                 chunk = reader.read(65536)
@@ -91,9 +95,9 @@ def write_summary(archive, sessions, bounds, output, assets, check, progress, *,
         check()
         stem = "微信消息汇总_" + now.strftime("%Y-%m-%d_%H-%M-%S") + ("_演示" if demo else "")
         # Keep previous exports; random suffix also prevents concurrent task collisions.
-        target = output / (stem + "_" + uuid4().hex + ".md")
+        target = output / (stem + "_" + uuid4().hex[:8] + ".md")
         while target.exists():
-            target = output / (stem + "_" + uuid4().hex + ".md")
+            target = output / (stem + "_" + uuid4().hex[:8] + ".md")
         os.rename(combined, target)
     return {"name": "微信消息汇总", "path": str(target), "format": "md", "count": total,
             "start_time": start, "end_time": end}

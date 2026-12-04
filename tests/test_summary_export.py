@@ -1,10 +1,12 @@
 import tempfile
 import unittest
+from threading import RLock
 from datetime import datetime
 from pathlib import Path
 
 from wx4 import WECHAT_TIME_ZONE
 from core.demo import DemoArchive
+from core.service import Service, export_selection_key
 from core.summary_export import normalize_blacklists, time_range, write_summary
 
 
@@ -19,6 +21,28 @@ class SummaryExportTests(unittest.TestCase):
     def test_blacklist_scope_normalization(self):
         self.assertEqual(normalize_blacklists({"a": ["x", "x", "", 1], "b": ["y"], "c": "bad"}),
                          {"a": ["x"], "b": ["y"]})
+
+    def test_blacklist_is_scoped_and_saved(self):
+        service = Service.__new__(Service)
+        service.lock = RLock()
+        service.config = {"summary_blacklists": {}}
+        service.library = {"account_dir": "fictional_account_a"}
+        saves = []
+        service.save = lambda: saves.append(dict(service.config["summary_blacklists"]))
+        first = export_selection_key(service.library)
+        self.assertEqual(service.summary_blacklist({"scope": first}), [])
+        self.assertEqual(service.summary_blacklist({"scope": first, "session": "fictional_group", "blocked": True}),
+                         ["fictional_group"])
+        service.library = {"account_dir": "fictional_account_b"}
+        second = export_selection_key(service.library)
+        self.assertNotEqual(first, second)
+        self.assertEqual(service.summary_blacklist({"scope": second}), [])
+        with self.assertRaises(ValueError):
+            service.summary_blacklist({"scope": first})
+        service.library = {"account_dir": "fictional_account_a"}
+        self.assertEqual(service.summary_blacklist({"scope": first}), ["fictional_group"])
+        self.assertEqual(service.summary_blacklist({"scope": first, "session": "fictional_group", "blocked": False}), [])
+        self.assertEqual(len(saves), 2)
 
     def test_single_file_and_repeat(self):
         archive = DemoArchive()
